@@ -1,0 +1,151 @@
+---
+title: "Obesity and Hypertension in U.S. Adults (NHANES 2021-2023) "
+author: "NHI TRAN"
+format: html
+---
+
+## Load Packages
+
+```{r}
+library(tidyverse)
+library(haven)
+library(gtsummary)
+library(janitor)
+```
+
+## Load NHANES files
+
+```{r}
+demo <- read_xpt("DEMO_L.xpt")
+bmx  <- read_xpt("BMX_L.xpt")
+bpx  <- read_xpt("BPXO_L.xpt")
+```
+
+## Merge datasets
+
+```{r}
+nhanes <- demo %>%
+  left_join(bmx, by = "SEQN") %>%
+  left_join(bpx, by = "SEQN")
+```
+
+## Clean variables
+
+```{r}
+# build clean dataset ----
+nhanes_clean <- nhanes %>%
+  select(
+    patientid = SEQN,
+    age       = RIDAGEYR,
+    sex       = RIAGENDR,
+    race      = RIDRETH3,
+    bmi       = BMXBMI,
+    sbp1      = BPXOSY1,
+    sbp2      = BPXOSY2,
+    sbp3      = BPXOSY3
+  ) %>%
+  mutate(
+    # categorical labels
+    sex = factor(sex, levels = c(1, 2), labels = c("Male", "Female")),
+    race = factor(
+      race,
+      levels = c(1, 2, 3, 4, 6, 7),
+      labels = c(
+        "Mexican American",
+        "Other Hispanic",
+        "Non-Hispanic White",
+        "Non-Hispanic Black",
+        "Non-Hispanic Asian",
+        "Other/Multiracial"
+      )
+    ),
+    # obesity + hypertension
+    obesity = if_else(bmi >= 30, "Obese", "Non-obese"),
+    hypertension = if_else(sbp1 >= 140 | sbp2 >= 140 | sbp3 >= 140,
+                       "Hypertensive", "Normal"),
+    hypertension = factor(hypertension, levels = c("Normal", "Hypertensive"))
+  ) %>%
+  drop_na(age, sex, race, bmi, sbp1)
+
+# check that obesity exists
+names(nhanes_clean)
+table(nhanes_clean$obesity)
+
+  
+```
+
+## Table 1
+
+```{r}
+tbl_summary(
+  nhanes_clean,
+  by = obesity,
+  statistic = list(all_continuous() ~ "{mean} ({sd})"),
+  label = list(
+    age          ~ "Age in years at screening",
+    sex          ~ "Sex",
+    race         ~ "Race/Hispanic origin",
+    bmi          ~ "Body mass index (kg/m^2)",
+    hypertension ~ "Hypertension"
+  )
+) %>%
+  add_p() %>%
+  bold_labels()
+
+```
+
+## Risk ratio + Odds ratio
+
+```{r}
+tab <- table(nhanes_clean$obesity, nhanes_clean$hypertension)
+
+a <- tab["Obese","Hypertensive"]
+b <- tab["Obese","Normal"]
+c <- tab["Non-obese","Hypertensive"]
+d <- tab["Non-obese","Normal"]
+
+risk_obese <- a / (a + b)
+risk_normal <- c / (c + d)
+
+RR <- risk_obese / risk_normal
+OR <- (a*d) / (b*c)
+
+RR; OR
+
+```
+
+## Plot
+
+```{r}
+nhanes_clean %>%
+  group_by(obesity) %>%
+  summarise(prop = mean(hypertension == "Hypertensive", na.rm = TRUE)) %>%
+  ggplot(aes(x = obesity, y = prop, fill = obesity)) +
+  geom_col(width = 0.5, color = "black") +
+  geom_text(aes(label = scales::percent(prop, accuracy = 0.1)),
+            vjust = -0.6, size = 5, color = "red") +
+  scale_y_continuous(
+    limits = c(0, 0.25),
+    labels = scales::percent_format(),
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  scale_fill_manual(values = c("Non-obese" = "#4c6a8a", "Obese" = "#2c3e50")) +
+  labs(
+    title = "Hypertension Prevalence by Obesity Status\nNHANES 2021-2023",
+    x     = "Obesity Status",
+    y     = "Hypertension Prevalence"
+  ) +
+  theme_bw(base_size = 14) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor   = element_blank(),
+    legend.position    = "none",
+    plot.title         = element_text(hjust = 0.5, face = "bold"),
+    axis.title.x       = element_text(margin = margin(t = 8)),
+    axis.title.y       = element_text(margin = margin(r = 8))
+  )
+
+
+
+
+```
